@@ -121,3 +121,27 @@ pub struct EnrollmentResponse {
 pub struct HeartbeatRequest<'a> {
     pub version: &'a str,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deployed_agent_accepts_the_new_allowlist_snapshot() {
+        let settings: GlobalSettings = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "all_allocations": false,
+            "rotation_interval_seconds": 10,
+            "swap_lines": false,
+            "gradient_enabled": false,
+            "gradient_colors": ["#22d3ee", "#f59e0b"],
+            "favicon_base64": null,
+            "included_egg_uuids": ["00000000-0000-0000-0000-000000000001"],
+            "excluded_egg_uuids": [],
+            "excluded_server_uuids": [],
+            "states": {}
+        }))
+        .unwrap();
+        assert!(settings._excluded_egg_uuids.is_empty());
+    }
+}

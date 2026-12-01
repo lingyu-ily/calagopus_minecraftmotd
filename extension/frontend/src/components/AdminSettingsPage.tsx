@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { httpErrorToHuman } from '@/api/axios.ts';
 import Button from '@/elements/buttons/Button.tsx';
 import TitleCard from '@/elements/data-display/TitleCard.tsx';
+import MultiSelect from '@/elements/input/MultiSelect.tsx';
 import NumberInput from '@/elements/input/NumberInput.tsx';
 import Switch from '@/elements/input/Switch.tsx';
 import TextArea from '@/elements/input/TextArea.tsx';
@@ -10,8 +11,14 @@ import TextInput from '@/elements/input/TextInput.tsx';
 import Group from '@/elements/layout/Group.tsx';
 import Stack from '@/elements/layout/Stack.tsx';
 import { useToast } from '@/providers/ToastProvider.tsx';
-import { createEnrollmentToken, getAdminSettings, revokeAgent, updateAdminSettings } from '../api/admin.ts';
-import { AgentNode, ExtensionSettings, extensionSettingsSchema } from '../lib/schemas.ts';
+import {
+  createEnrollmentToken,
+  getAdminSettings,
+  getEggOptions,
+  revokeAgent,
+  updateAdminSettings,
+} from '../api/admin.ts';
+import { AgentNode, EggOption, ExtensionSettings, extensionSettingsSchema } from '../lib/schemas.ts';
 import { useExtTranslations } from '../translations.ts';
 
 const stateNames = [
@@ -28,11 +35,19 @@ const stateNames = [
   'node_unreachable',
 ] as const;
 
-const humanState = (state: string) =>
-  state
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+const stateTranslationKeys = {
+  offline: 'admin.state.offline',
+  starting: 'admin.state.starting',
+  stopping: 'admin.state.stopping',
+  suspended: 'admin.state.suspended',
+  node_maintenance: 'admin.state.node_maintenance',
+  transferring: 'admin.state.transferring',
+  installing: 'admin.state.installing',
+  install_failed: 'admin.state.install_failed',
+  restoring_backup: 'admin.state.restoring_backup',
+  backup_restore_failed: 'admin.state.backup_restore_failed',
+  node_unreachable: 'admin.state.node_unreachable',
+} as const;
 
 const uuidList = (value: string) =>
   value
@@ -45,6 +60,9 @@ export default function AdminSettingsPage() {
   const { addToast } = useToast();
   const [settings, setSettings] = useState<ExtensionSettings | null>(null);
   const [nodes, setNodes] = useState<AgentNode[]>([]);
+  const [eggs, setEggs] = useState<EggOption[]>([]);
+  const [eggsLoading, setEggsLoading] = useState(true);
+  const [eggsLoadFailed, setEggsLoadFailed] = useState(false);
   const [activeState, setActiveState] = useState<(typeof stateNames)[number]>('offline');
   const [saving, setSaving] = useState(false);
   const [token, setToken] = useState<{ node: string; value: string; expires: Date } | null>(null);
@@ -61,9 +79,32 @@ export default function AdminSettingsPage() {
 
   useEffect(() => {
     reload();
+    getEggOptions()
+      .then(setEggs)
+      .catch(() => setEggsLoadFailed(true))
+      .finally(() => setEggsLoading(false));
   }, []);
 
   const currentState = useMemo(() => settings?.states[activeState], [settings, activeState]);
+  const eggSelectData = useMemo(() => {
+    const grouped = new Map<string, { label: string; value: string }[]>();
+    const known = new Set<string>();
+    for (const egg of eggs) {
+      known.add(egg.uuid);
+      const items = grouped.get(egg.nestName) ?? [];
+      items.push({ label: `${egg.name} (${egg.uuid})`, value: egg.uuid });
+      grouped.set(egg.nestName, items);
+    }
+    const options = Array.from(grouped, ([group, items]) => ({ group, items }));
+    const unavailable = settings?.includedEggUuids.filter((uuid) => !known.has(uuid)) ?? [];
+    if (unavailable.length) {
+      options.push({
+        group: tExt(eggsLoading || eggsLoadFailed ? 'admin.savedEggs' : 'admin.unavailableEggs', {}),
+        items: unavailable.map((uuid) => ({ label: uuid, value: uuid })),
+      });
+    }
+    return options;
+  }, [eggs, eggsLoading, eggsLoadFailed, settings?.includedEggUuids, tExt]);
 
   const updateState = (patch: Partial<NonNullable<typeof currentState>>) => {
     setSettings((current) => {
@@ -97,7 +138,7 @@ export default function AdminSettingsPage() {
   const selectIcon = (file: File | null) => {
     if (!file || !settings) return;
     if (file.type !== 'image/png') {
-      addToast('The server icon must be a PNG file.', 'error');
+      addToast(tExt('admin.iconPngRequired', {}), 'error');
       return;
     }
     const reader = new FileReader();
@@ -106,7 +147,7 @@ export default function AdminSettingsPage() {
       const image = new Image();
       image.onload = () => {
         if (image.width !== 64 || image.height !== 64) {
-          addToast('The server icon must be exactly 64×64 pixels.', 'error');
+          addToast(tExt('admin.iconDimensions', {}), 'error');
           return;
         }
         setSettings((current) => (current ? { ...current, faviconBase64: url.slice(url.indexOf(',') + 1) } : current));
@@ -117,7 +158,7 @@ export default function AdminSettingsPage() {
   };
 
   if (!settings || !currentState) {
-    return <TitleCard title={tExt('admin.title', {})}>Loading…</TitleCard>;
+    return <TitleCard title={tExt('admin.title', {})}>{tExt('admin.loading', {})}</TitleCard>;
   }
 
   return (
@@ -169,13 +210,17 @@ export default function AdminSettingsPage() {
               }
             />
           </SimpleGrid>
+          {eggsLoadFailed && <Alert color='red'>{tExt('admin.eggsLoadFailed', {})}</Alert>}
           <SimpleGrid cols={{ base: 1, md: 2 }}>
-            <TextArea
-              label={tExt('admin.excludedEggs', {})}
-              autosize
-              minRows={3}
-              value={settings.excludedEggUuids.join('\n')}
-              onChange={(event) => setSettings({ ...settings, excludedEggUuids: uuidList(event.currentTarget.value) })}
+            <MultiSelect
+              label={tExt('admin.includedEggs', {})}
+              description={tExt('admin.includedEggsDescription', {})}
+              data={eggSelectData}
+              searchable
+              clearable
+              disabled={eggsLoading || eggsLoadFailed}
+              value={settings.includedEggUuids}
+              onChange={(value) => setSettings({ ...settings, includedEggUuids: value })}
             />
             <TextArea
               label={tExt('admin.excludedServers', {})}
@@ -199,7 +244,7 @@ export default function AdminSettingsPage() {
           <Tabs.List>
             {stateNames.map((state) => (
               <Tabs.Tab key={state} value={state}>
-                {humanState(state)}
+                {tExt(stateTranslationKeys[state], {})}
               </Tabs.Tab>
             ))}
           </Tabs.List>
@@ -232,7 +277,7 @@ export default function AdminSettingsPage() {
           </SimpleGrid>
           <TextArea
             label={tExt('admin.descriptions', {})}
-            description='Separate rotating entries with a line containing only ---.'
+            description={tExt('admin.descriptionsDescription', {})}
             autosize
             minRows={6}
             value={currentState.descriptions.join('\n---\n')}
@@ -265,7 +310,8 @@ export default function AdminSettingsPage() {
                   <div className='text-xs text-(--mantine-color-dimmed)'>{node.nodeUuid}</div>
                   {node.lastSeen && (
                     <div className='text-xs mt-1'>
-                      {tExt('admin.lastSeen', {})}: {node.lastSeen.toLocaleString()} · {node.version ?? 'unknown'}
+                      {tExt('admin.lastSeen', {})}: {node.lastSeen.toLocaleString()} ·{' '}
+                      {node.version ?? tExt('admin.unknownVersion', {})}
                     </div>
                   )}
                 </div>

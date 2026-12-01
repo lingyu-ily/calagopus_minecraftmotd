@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { axiosInstance } from '@/api/axios.ts';
 import { parseFromApi, serializeForApi } from '@/lib/serialization/api-transform.ts';
-import { serverMotdSettingsSchema } from '../lib/schemas.ts';
+import { serverMotdSettingsResponseSchema, serverMotdSettingsSchema } from '../lib/schemas.ts';
 
 export async function getServerMotdSettings(serverUuid: string) {
   const { data } = await axiosInstance.get(`/api/client/servers/${serverUuid}/minecraft-motd`);
-  return parseFromApi(serverMotdSettingsSchema, data);
+  return parseFromApi(serverMotdSettingsResponseSchema, data);
 }
 
 export async function updateServerMotdSettings(

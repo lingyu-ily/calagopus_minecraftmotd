@@ -17,7 +17,7 @@ export const extensionSettingsSchema = z.object({
   gradientEnabled: z.boolean(),
   gradientColors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)),
   faviconBase64: z.string().nullable(),
-  excludedEggUuids: z.array(z.string().uuid()),
+  includedEggUuids: z.array(z.string().uuid()),
   excludedServerUuids: z.array(z.string().uuid()),
   states: z.record(z.string(), motdStateSchema),
 });
@@ -29,6 +29,16 @@ export const agentNodeSchema = z.object({
   version: z.string().nullable(),
   lastSeen: z.coerce.date().nullable(),
   revokedAt: z.coerce.date().nullable(),
+});
+
+export const eggOptionSchema = z.object({
+  uuid: z.string().uuid(),
+  name: z.string(),
+  nestName: z.string(),
+});
+
+export const eggOptionsResponseSchema = z.object({
+  eggs: z.array(eggOptionSchema),
 });
 
 export const adminSettingsResponseSchema = z.object({
@@ -46,5 +56,10 @@ export const serverMotdSettingsSchema = z.object({
   autostartOnJoin: z.boolean(),
 });
 
+export const serverMotdSettingsResponseSchema = serverMotdSettingsSchema.extend({
+  eggSelected: z.boolean(),
+});
+
 export type ExtensionSettings = z.infer<typeof extensionSettingsSchema>;
 export type AgentNode = z.infer<typeof agentNodeSchema>;
+export type EggOption = z.infer<typeof eggOptionSchema>;

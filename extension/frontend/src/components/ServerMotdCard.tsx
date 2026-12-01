@@ -17,16 +17,29 @@ export default function ServerMotdCard() {
   const { addToast } = useToast();
   const server = useServerStore((state) => state.server);
   const [enabled, setEnabled] = useState(false);
+  const [eggSelected, setEggSelected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setEggSelected(false);
     getServerMotdSettings(server.uuid)
-      .then((settings) => setEnabled(settings.autostartOnJoin))
-      .catch((error) => {
-        addToast(httpErrorToHuman(error), 'error');
+      .then((settings) => {
+        if (!active) return;
+        setEnabled(settings.autostartOnJoin);
+        setEggSelected(settings.eggSelected);
       })
-      .finally(() => setLoading(false));
+      .catch((error) => {
+        if (active) addToast(httpErrorToHuman(error), 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [server.uuid]);
 
   const save = () => {
@@ -38,6 +51,8 @@ export default function ServerMotdCard() {
       })
       .finally(() => setSaving(false));
   };
+
+  if (loading || !eggSelected) return null;
 
   return (
     <TitleCard title={tExt('server.title', {})} icon={<FontAwesomeIcon icon={faServer} />} className='h-full order-55'>

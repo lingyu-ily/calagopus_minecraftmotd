@@ -11,7 +11,7 @@
 - 每個非 running 狀態可設定輪播 MOTD、版本、協定、線上／最大玩家數與登入踢出訊息。
 - 支援 `{server_name}`、`{node_name}`、`{state}`、`§`／`&` 色碼、兩行交換及多段十六進位漸層。
 - 原創 64×64 預設圖示與 64×64 PNG 自訂上傳。
-- 可排除 Egg UUID／伺服器 UUID；預設只攔截主要 allocation，可切換為全部 allocations。
+- 管理員可從依 Nest 分組的 Egg 清單選擇要套用 MOTD 的 Eggs；未選取時不攔截任何伺服器。仍可排除指定伺服器 UUID；預設只攔截主要 allocation，可切換為全部 allocations。
 - 每服「離線連線自動啟動」預設關閉。只有 next-state 為 login 的 Java 握手會觸發；Server List Ping/Pong 不會觸發。
 - Panel 在喚醒前重新驗證代理節點、allocation、排除規則、伺服器狀態及每服開關，並以 30 秒資料庫鎖去重。
 - 代理以 nftables 為優先，iptables/ip6tables 為後備，只建立及清理 `calagopus_motd`／`CALAGOPUS_MOTD` 專屬規則。
@@ -20,9 +20,11 @@
 
 ## 安裝 Panel 擴充套件
 
+升級自舊版時，原本的「排除 Egg UUID」清單不會反轉或沿用為選取清單。其他設定維持原值，但新的 Egg 選取清單為空；請在管理頁選取需要 MOTD 的 Eggs 並儲存。已部署的節點代理仍可解析新版 Panel 快照。
+
 1. 確認 Calagopus 使用可編譯擴充套件的 heavy 映像，版本為 1.2.2 或相容的 1.x。
 2. 在管理後台的 Extensions 頁上傳 `dist/ily_gfs_minecraftmotd.c7s.zip`，等待後端及前端重建完成後重新啟動 Panel。
-3. 在 Minecraft MOTD 管理頁設定狀態文字、圖示、排除清單及 allocation 模式。
+3. 在 Minecraft MOTD 管理頁選取套用的 Eggs，並設定狀態文字、圖示、需排除的伺服器 UUID 及 allocation 模式。
 4. 在每台節點旁產生一次性註冊權杖。權杖 15 分鐘後失效，且成功使用後立即刪除。
 
 ## 安裝節點代理：systemd
@@ -144,7 +146,7 @@ sudo docker compose --env-file packaging/image.env -f packaging/compose.yaml up 
 
 ## 每服自動啟動
 
-伺服器擁有者與具有 `settings.motd` 權限的子使用者可在伺服器 Settings 頁切換。資料庫預設固定為 `false`；變更會寫入 `server:motd.update` 活動紀錄。使用者第一次登入離線伺服器時會收到 starting 踢出訊息，需稍後重新連線。
+伺服器擁有者與具有 `settings.motd` 權限的子使用者可在伺服器 Settings 頁切換；只有伺服器的 Egg 已在管理頁選取時才會顯示此設定。取消選取 Egg 不會清除原本的每服設定，重新選取後會恢復顯示。資料庫預設固定為 `false`；變更會寫入 `server:motd.update` 活動紀錄。使用者第一次登入離線伺服器時會收到 starting 踢出訊息，需稍後重新連線。
 
 ## API
 

@@ -53,7 +53,8 @@ pub struct ExtensionSettingsData {
     pub gradient_enabled: bool,
     pub gradient_colors: Vec<compact_str::CompactString>,
     pub favicon_base64: Option<compact_str::CompactString>,
-    pub excluded_egg_uuids: Vec<uuid::Uuid>,
+    #[serde(default)]
+    pub included_egg_uuids: Vec<uuid::Uuid>,
     pub excluded_server_uuids: Vec<uuid::Uuid>,
     pub states: IndexMap<compact_str::CompactString, MotdStateSettings>,
 }
@@ -138,7 +139,7 @@ impl Default for ExtensionSettingsData {
             gradient_enabled: false,
             gradient_colors: vec!["#22d3ee".into(), "#f59e0b".into()],
             favicon_base64: None,
-            excluded_egg_uuids: Vec::new(),
+            included_egg_uuids: Vec::new(),
             excluded_server_uuids: Vec::new(),
             states,
         }
@@ -244,5 +245,25 @@ mod tests {
                 .into(),
         );
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn legacy_excluded_eggs_become_an_empty_allowlist_without_resetting_other_settings() {
+        let mut value = serde_json::to_value(ExtensionSettingsData::default()).unwrap();
+        value["enabled"] = serde_json::json!(false);
+        value["rotation_interval_seconds"] = serde_json::json!(42);
+        value["excluded_egg_uuids"] = serde_json::json!(["11111111-1111-1111-1111-111111111111"]);
+        value.as_object_mut().unwrap().remove("included_egg_uuids");
+
+        let settings: ExtensionSettingsData = serde_json::from_value(value).unwrap();
+        assert!(!settings.enabled);
+        assert_eq!(settings.rotation_interval_seconds, 42);
+        assert!(settings.included_egg_uuids.is_empty());
+        assert!(
+            serde_json::to_value(settings)
+                .unwrap()
+                .get("excluded_egg_uuids")
+                .is_none()
+        );
     }
 }

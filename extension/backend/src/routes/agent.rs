@@ -2,7 +2,7 @@ use super::State;
 use crate::{
     auth::{authenticate_agent, token_hash},
     settings::ExtensionSettingsData,
-    state::{EffectiveState, is_excluded, resolve_state},
+    state::{EffectiveState, is_not_intercepted, resolve_state},
 };
 use axum::http::StatusCode;
 use shared::models::server::ServerStatus;
@@ -131,12 +131,29 @@ mod snapshot {
     }
 
     #[derive(ToSchema, Serialize)]
+    struct AgentSettings {
+        #[serde(flatten)]
+        settings: ExtensionSettingsData,
+        // Older deployed agents still require this field in the snapshot response.
+        excluded_egg_uuids: Vec<uuid::Uuid>,
+    }
+
+    impl From<ExtensionSettingsData> for AgentSettings {
+        fn from(settings: ExtensionSettingsData) -> Self {
+            Self {
+                settings,
+                excluded_egg_uuids: Vec::new(),
+            }
+        }
+    }
+
+    #[derive(ToSchema, Serialize)]
     struct Response {
         revision: i64,
         generated_at: chrono::DateTime<Utc>,
         node_uuid: uuid::Uuid,
         node_reachable: bool,
-        settings: ExtensionSettingsData,
+        settings: AgentSettings,
         servers: Vec<SnapshotServer>,
     }
 
@@ -193,7 +210,7 @@ mod snapshot {
             let egg_uuid: uuid::Uuid = row.get("egg_uuid");
             let is_primary: bool = row.get("is_primary");
             if (!settings.all_allocations && !is_primary)
-                || is_excluded(&settings, server_uuid, egg_uuid)
+                || is_not_intercepted(&settings, server_uuid, egg_uuid)
             {
                 continue;
             }
@@ -237,10 +254,27 @@ mod snapshot {
             generated_at,
             node_uuid,
             node_reachable,
-            settings,
+            settings: settings.into(),
             servers,
         })
         .ok()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn snapshot_settings_keep_the_legacy_agent_field_empty() {
+            let mut settings = ExtensionSettingsData::default();
+            settings.included_egg_uuids.push(uuid::Uuid::from_u128(1));
+            let value = serde_json::to_value(AgentSettings::from(settings)).unwrap();
+            assert_eq!(value["excluded_egg_uuids"], serde_json::json!([]));
+            assert_eq!(
+                value["included_egg_uuids"],
+                serde_json::json!([uuid::Uuid::from_u128(1)])
+            );
+        }
     }
 }
 
@@ -350,8 +384,8 @@ mod wake {
             return response(false, "allocation_not_authorized");
         };
         let egg_uuid: uuid::Uuid = row.get("egg_uuid");
-        if is_excluded(&settings, data.server_uuid, egg_uuid) {
-            return response(false, "excluded");
+        if is_not_intercepted(&settings, data.server_uuid, egg_uuid) {
+            return response(false, "not_intercepted");
         }
 
         let server = Server::by_uuid(&state.database, data.server_uuid).await?;

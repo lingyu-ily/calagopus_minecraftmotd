@@ -55,14 +55,14 @@ pub fn resolve_state(
     }
 }
 
-pub fn is_excluded(
+pub fn is_not_intercepted(
     settings: &ExtensionSettingsData,
     server_uuid: uuid::Uuid,
     egg_uuid: uuid::Uuid,
 ) -> bool {
     !settings.enabled
         || settings.excluded_server_uuids.contains(&server_uuid)
-        || settings.excluded_egg_uuids.contains(&egg_uuid)
+        || !settings.included_egg_uuids.contains(&egg_uuid)
 }
 
 #[cfg(test)]
@@ -141,5 +141,24 @@ mod tests {
             ),
             EffectiveState::Stopping
         );
+    }
+
+    #[test]
+    fn only_selected_eggs_without_excluded_servers_are_intercepted() {
+        let egg = uuid::Uuid::from_u128(1);
+        let other_egg = uuid::Uuid::from_u128(2);
+        let server = uuid::Uuid::from_u128(3);
+        let other_server = uuid::Uuid::from_u128(4);
+        let mut settings = ExtensionSettingsData::default();
+
+        assert!(is_not_intercepted(&settings, server, egg));
+        settings.included_egg_uuids.push(egg);
+        assert!(!is_not_intercepted(&settings, server, egg));
+        assert!(is_not_intercepted(&settings, server, other_egg));
+        settings.excluded_server_uuids.push(server);
+        assert!(is_not_intercepted(&settings, server, egg));
+        assert!(!is_not_intercepted(&settings, other_server, egg));
+        settings.enabled = false;
+        assert!(is_not_intercepted(&settings, other_server, egg));
     }
 }

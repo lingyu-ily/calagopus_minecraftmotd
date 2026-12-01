@@ -2,6 +2,7 @@ use super::State;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 mod get {
+    use crate::settings::ExtensionSettingsData;
     use serde::Serialize;
     use shared::{
         GetState,
@@ -13,6 +14,7 @@ mod get {
     #[derive(ToSchema, Serialize)]
     struct Response {
         autostart_on_join: bool,
+        egg_selected: bool,
     }
 
     #[utoipa::path(get, path = "/", responses((status = OK, body = inline(Response))), params(("server" = uuid::Uuid, description = "Server ID")))]
@@ -36,8 +38,14 @@ mod get {
         .fetch_one(state.database.read())
         .await?;
 
+        let settings = state.settings.get().await?;
+        let extension_settings: &ExtensionSettingsData = settings.find_extension_settings()?;
+
         ApiResponse::new_serialized(Response {
             autostart_on_join: enabled,
+            egg_selected: extension_settings
+                .included_egg_uuids
+                .contains(&server.egg.uuid),
         })
         .ok()
     }

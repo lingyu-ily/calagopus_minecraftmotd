@@ -114,6 +114,53 @@ mod settings_put {
     }
 }
 
+mod eggs_get {
+    use serde::Serialize;
+    use shared::{
+        GetState,
+        models::user::GetPermissionManager,
+        response::{ApiResponse, ApiResponseResult},
+    };
+    use sqlx::Row;
+    use utoipa::ToSchema;
+
+    #[derive(ToSchema, Serialize)]
+    struct EggOption {
+        uuid: uuid::Uuid,
+        name: String,
+        nest_name: String,
+    }
+
+    #[derive(ToSchema, Serialize)]
+    struct Response {
+        eggs: Vec<EggOption>,
+    }
+
+    #[utoipa::path(get, path = "/", responses((status = OK, body = inline(Response))))]
+    pub async fn route(state: GetState, permissions: GetPermissionManager) -> ApiResponseResult {
+        permissions.has_admin_permission("extensions.manage")?;
+        let rows = sqlx::query(
+            r#"
+            SELECT nest_eggs.uuid, nest_eggs.name, nests.name AS nest_name
+            FROM nest_eggs
+            JOIN nests ON nests.uuid = nest_eggs.nest_uuid
+            ORDER BY nests.name, nest_eggs.name, nest_eggs.uuid
+            "#,
+        )
+        .fetch_all(state.database.read())
+        .await?;
+        let eggs = rows
+            .into_iter()
+            .map(|row| EggOption {
+                uuid: row.get("uuid"),
+                name: row.get("name"),
+                nest_name: row.get("nest_name"),
+            })
+            .collect();
+        ApiResponse::new_serialized(Response { eggs }).ok()
+    }
+}
+
 mod enrollment_post {
     use crate::auth::token_hash;
     use axum::extract::Path;
@@ -231,5 +278,11 @@ pub fn nodes_router(state: &State) -> OpenApiRouter<State> {
     OpenApiRouter::new()
         .routes(routes!(enrollment_post::route))
         .routes(routes!(agent_delete::route))
+        .with_state(state.clone())
+}
+
+pub fn eggs_router(state: &State) -> OpenApiRouter<State> {
+    OpenApiRouter::new()
+        .routes(routes!(eggs_get::route))
         .with_state(state.clone())
 }
